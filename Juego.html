@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tetris: ¡Cultiva la Planta!</title>
+    <style>
+        /* --- ESTILOS (CSS) --- */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f8ff;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            margin-top: 20px;
+        }
+
+        .contenedor-juego {
+            display: flex;
+            gap: 30px;
+            padding: 20px;
+            background-color: #e6f7ff;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            margin: 0;
+            padding: 0;
+            font-size: 2em;
+            color: #0056b3;
+        }
+        
+        #tetris-canvas {
+            border: 5px solid #0056b3;
+            background-color: #d1ecf1;
+        }
+
+        .panel-derecho {
+            width: 200px;
+            text-align: center;
+        }
+
+        #info-puntos {
+            font-size: 1.5em;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+
+        #planta-crecimiento {
+            width: 150px;
+            height: 150px;
+            margin-top: 20px;
+            background-color: #fff;
+            border: 3px dashed #888;
+            border-radius: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 0.9em;
+            color: #555;
+        }
+
+        #planta-imagen {
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="contenedor-juego">
+        <canvas id="tetris-canvas" width="300" height="600"></canvas>
+        <div class="panel-derecho">
+            <h1>Tetris</h1>
+            <div id="info-puntos">Puntos: <span id="puntos">0</span></div>
+            <p>¡Consigue 10 puntos para cultivar tu planta por completo!</p>
+            <div id="planta-crecimiento">
+                <img id="planta-imagen" src="" alt="Crecimiento de la planta">
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // --- LÓGICA DEL JUEGO (JavaScript) ---
+
+    // 1. CONFIGURACIÓN INICIAL
+    const canvas = document.getElementById('tetris-canvas');
+    const context = canvas.getContext('2d');
+    const puntosElemento = document.getElementById('puntos');
+    const plantaImagenElemento = document.getElementById('planta-imagen');
+
+    const FILAS = 20;
+    const COLUMNAS = 10;
+    const TAM_BLOQUE = 30;
+
+    context.scale(TAM_BLOQUE, TAM_BLOQUE);
+
+    let puntuacion;
+    let nivelVelocidad;
+    let tablero;
+    let piezaActual;
+    let tiempoCaida;
+    let ultimoTiempo = 0;
+    let juegoActivo;
+
+    const COLORES = [ null, '#FF0D72', '#0DC2FF', '#0DFF72', '#F538FF', '#FF8E0D', '#FFE138', '#3877FF' ];
+
+    // 2. FUNCIONES DEL TABLERO Y PIEZAS
+    function crearTablero() {
+        return Array.from({ length: FILAS }, () => Array(COLUMNAS).fill(0));
+    }
+
+    function crearPieza(tipo) {
+        if (tipo === 'T') return [[0, 0, 0], [1, 1, 1], [0, 1, 0]];
+        if (tipo === 'O') return [[2, 2], [2, 2]];
+        if (tipo === 'L') return [[0, 3, 0], [0, 3, 0], [0, 3, 3]];
+        if (tipo === 'J') return [[0, 4, 0], [0, 4, 0], [4, 4, 0]];
+        if (tipo === 'I') return [[0, 5, 0, 0], [0, 5, 0, 0], [0, 5, 0, 0], [0, 5, 0, 0]];
+        if (tipo === 'S') return [[0, 6, 6], [6, 6, 0], [0, 0, 0]];
+        if (tipo === 'Z') return [[7, 7, 0], [0, 7, 7], [0, 0, 0]];
+    }
+
+    function nuevaPieza() {
+        const piezas = 'TOLJISZ';
+        const tipoAleatorio = piezas[Math.floor(Math.random() * piezas.length)];
+        piezaActual = {
+            matriz: crearPieza(tipoAleatorio),
+            pos: { x: Math.floor(COLUMNAS / 2) - 1, y: 0 },
+        };
+
+        if (colision(tablero, piezaActual)) {
+            juegoActivo = false;
+            alert(`¡Juego Terminado! Has perdido.\nPuntuación final: ${puntuacion}`);
+        }
+    }
+
+    // 3. LÓGICA DE MOVIMIENTO Y COLISIÓN
+    function mover(dir) {
+        piezaActual.pos.x += dir;
+        if (colision(tablero, piezaActual)) piezaActual.pos.x -= dir;
+    }
+
+    function rotar() {
+        const matrizOriginal = piezaActual.matriz;
+        const matrizRotada = matrizOriginal.map((_, i) => matrizOriginal.map(col => col[i])).reverse();
+        piezaActual.matriz = matrizRotada;
+        if (colision(tablero, piezaActual)) piezaActual.matriz = matrizOriginal;
+    }
+
+    function caida() {
+        piezaActual.pos.y++;
+        if (colision(tablero, piezaActual)) {
+            piezaActual.pos.y--;
+            fijarPieza();
+            revisarFilasCompletas();
+            nuevaPieza();
+        }
+    }
+
+    function colision(tablero, pieza) {
+        for (let y = 0; y < pieza.matriz.length; y++) {
+            for (let x = 0; x < pieza.matriz[y].length; x++) {
+                if (pieza.matriz[y][x] !== 0) {
+                    let nuevoX = pieza.pos.x + x;
+                    let nuevoY = pieza.pos.y + y;
+                    if (nuevoX < 0 || nuevoX >= COLUMNAS || nuevoY >= FILAS || (tablero[nuevoY] && tablero[nuevoY][nuevoX] !== 0)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // 4. LÓGICA DEL JUEGO: FIJAR, PUNTUAR Y GANAR
+    function fijarPieza() {
+        piezaActual.matriz.forEach((fila, y) => {
+            fila.forEach((valor, x) => {
+                if (valor !== 0) tablero[piezaActual.pos.y + y][piezaActual.pos.x + x] = valor;
+            });
+        });
+    }
+
+    function revisarFilasCompletas() {
+        let filasEliminadas = 0;
+        filasCompletadas: for (let y = FILAS - 1; y > 0; y--) {
+            for (let x = 0; x < COLUMNAS; x++) {
+                if (tablero[y][x] === 0) continue filasCompletadas;
+            }
+            const filaEliminada = tablero.splice(y, 1)[0].fill(0);
+            tablero.unshift(filaEliminada);
+            y++;
+            puntuacion++;
+            filasEliminadas++;
+        }
+
+        if (filasEliminadas > 0) {
+            puntosElemento.textContent = puntuacion;
+            actualizarPlanta();
+
+            // NUEVA CONDICIÓN DE VICTORIA
+            if (puntuacion >= 10) {
+                juegoActivo = false; // Detiene el juego
+                setTimeout(() => { // Pequeña pausa para que se vea la última jugada
+                    if (confirm("¡FELICITACIONES! ¡Has cultivado tu planta!\n\nPuntuación final: 10\n\n¿Quieres jugar de nuevo?")) {
+                        reiniciarJuego();
+                    }
+                }, 100);
+                return; // Salir de la función para no alterar más nada
+            }
+
+            const nuevoNivel = Math.floor(puntuacion / 5);
+            if (nuevoNivel > nivelVelocidad) {
+                nivelVelocidad = nuevoNivel;
+                tiempoCaida = Math.max(150, 1000 - nivelVelocidad * 75);
+            }
+        }
+    }
+
+    function actualizarPlanta() {
+        // Usa Math.min para que la imagen no pase de la fase 9 si se hicieran más puntos
+        const fase = Math.min(9, puntuacion); 
+        plantaImagenElemento.src = `planta_${fase}.png`;
+    }
+
+    // NUEVA FUNCIÓN PARA REINICIAR EL JUEGO
+    function reiniciarJuego() {
+        puntuacion = 0;
+        nivelVelocidad = 0;
+        tiempoCaida = 1000;
+        tablero = crearTablero();
+        puntosElemento.textContent = puntuacion;
+        actualizarPlanta(); // Muestra la semilla
+        juegoActivo = true; // Reactiva el juego
+        nuevaPieza();
+        bucleJuego(); // Llama al bucle para que reinicie la animación
+    }
+
+    // 5. FUNCIÓN DE DIBUJADO Y BUCLE DEL JUEGO
+    function dibujar() {
+        context.fillStyle = '#d1ecf1';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        dibujarMatriz(tablero, {x: 0, y: 0});
+        if (juegoActivo) dibujarMatriz(piezaActual.matriz, piezaActual.pos);
+    }
+
+    function dibujarMatriz(matriz, offset) {
+        matriz.forEach((fila, y) => {
+            fila.forEach((valor, x) => {
+                if (valor !== 0) {
+                    context.fillStyle = COLORES[valor];
+                    context.fillRect(x + offset.x, y + offset.y, 1, 1);
+                }
+            });
+        });
+    }
+
+    let dropCounter = 0;
+    function bucleJuego(tiempo = 0) {
+        if (!juegoActivo) return;
+
+        const deltaTime = tiempo - ultimoTiempo;
+        ultimoTiempo = tiempo;
+        
+        dropCounter += deltaTime;
+        if (dropCounter > tiempoCaida) {
+            caida();
+            dropCounter = 0;
+        }
+        dibujar();
+        requestAnimationFrame(bucleJuego);
+    }
+
+    // 6. MANEJO DE CONTROLES DEL TECLADO
+    document.addEventListener('keydown', event => {
+        if (!juegoActivo) return;
+        if (event.key === 'ArrowLeft') mover(-1);
+        else if (event.key === 'ArrowRight') mover(1);
+        else if (event.key === 'ArrowUp') rotar();
+        else if (event.key === 'ArrowDown') {
+            caida();
+            dropCounter = 0;
+        }
+    });
+
+    // INICIAR EL JUEGO POR PRIMERA VEZ
+    reiniciarJuego();
+    
+    </script>
+</body>
+</html>
